@@ -6,7 +6,7 @@ export const enrolledCourseSlice = createSlice({
     addExistedEnrolls: (state, action) => {
       return action.payload;
     },
-    removeExistedEnrolls: (state, action) => null,
+    removeExistedEnrolls: () => null,
   },
 });
 

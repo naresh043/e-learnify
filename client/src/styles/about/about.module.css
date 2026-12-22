@@ -1,0 +1,78 @@
+.heroCard {
+  background: var(--gradient-hero);
+  color: #ffffff;
+  border-radius: var(--radius-xl);
+  padding: 2.5rem 1.75rem;
+  margin-bottom: 1.5rem;
+}
+
+@media (min-width: 768px) {
+  .heroCard {
+    padding: 3rem 2.5rem;
+  }
+}
+
+.heroTitle {
+  font-size: var(--text-4xl);
+  color: #ffffff;
+  max-width: 680px;
+}
+
+.heroDesc {
+  margin-top: 0.85rem;
+  max-width: 640px;
+  color: #cbd5e1;
+  font-size: var(--text-base);
+  line-height: 1.7;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.25rem;
+  margin-bottom: 1.5rem;
+}
+
+@media (min-width: 768px) {
+  .grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.cardIcon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cardTitle {
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+
+.cardDesc {
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.techRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

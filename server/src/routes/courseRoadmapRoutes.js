@@ -1,94 +1,146 @@
-const express=require("express");
-const router=express.Router()
-const CourseRoadmap=require("../models/CourseRoadmap")
+const express = require("express");
+const router = express.Router();
+const CourseRoadmap = require("../models/CourseRoadmap");
+const verifyToken = require("../middleware/verifyToken");
+const requireAdmin = require("../middleware/requireAdmin");
+const { isValidObjectId, escapeRegex } = require("../utils/validators");
 
-// GET /api/CourseRoadmaps -> Get all CourseRoadmaps
+// GET /api/courseroadmap -> Get all roadmaps with optional search/filter
 router.get("/", async (req, res, next) => {
   try {
-    const CourseRoadmaps= await CourseRoadmap.find().sort({ createdAt: -1 });
+    const { search, category, level } = req.query;
+    const query = {};
+
+    if (search && String(search).trim()) {
+      const rx = new RegExp(escapeRegex(String(search).trim()), "i");
+      query.$or = [
+        { coursename: rx },
+        { category: rx },
+        { description: rx },
+      ];
+    }
+
+    if (category && category !== "all") {
+      query.category = String(category).trim();
+    }
+
+    if (level && level !== "all") {
+      query.level = String(level).trim();
+    }
+
+    const [roadmaps, categories] = await Promise.all([
+      CourseRoadmap.find(query).sort({ createdAt: -1 }).lean(),
+      CourseRoadmap.distinct("category"),
+    ]);
+
     res.json({
       success: true,
-      count: CourseRoadmaps.length,
-      data: CourseRoadmaps,
+      count: roadmaps.length,
+      categories: categories.filter(Boolean).sort(),
+      data: roadmaps,
     });
   } catch (err) {
     next(err);
   }
 });
 
-
-// GET /api/CourseRoadmaps/:id -> Get CourseRoadmap by ID
+// GET /api/courseroadmap/:id -> Get roadmap by ID
 router.get("/:id", async (req, res, next) => {
   try {
-    const CourseRoadmap = await CourseRoadmap.findById(req.params.id);
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid roadmap ID.",
+      });
+    }
 
-    if (!CourseRoadmap) {
+    const roadmap = await CourseRoadmap.findById(req.params.id).lean();
+    if (!roadmap) {
       return res.status(404).json({
         success: false,
-        message: "CourseRoadmap not found",
+        message: "Course roadmap not found.",
       });
     }
 
     res.json({
       success: true,
-      data: CourseRoadmap,
+      data: roadmap,
     });
   } catch (err) {
     next(err);
   }
 });
 
-// POST /api/CourseRoadmap-> Create a new CourseRoadmap
-router.post("/", async (req, res, next) => {
+// POST /api/courseroadmap -> Create roadmap (Admin only)
+router.post("/", verifyToken, requireAdmin, async (req, res, next) => {
   try {
-    const CourseRoadmaps = await CourseRoadmap.create(req.body);
+    const roadmap = await CourseRoadmap.create(req.body);
     res.status(201).json({
       success: true,
-      data: CourseRoadmaps,
+      message: "Roadmap created successfully.",
+      data: roadmap,
     });
   } catch (err) {
     next(err);
   }
 });
 
-
-// PATCH /api/CourseRoadmap/:id -> Update part of a CourseRoadmap
-router.patch("/:id", async (req, res, next) => {
+// PATCH /api/courseroadmap/:id -> Update roadmap (Admin only)
+router.patch("/:id", verifyToken, requireAdmin, async (req, res, next) => {
   try {
-    const CourseRoadmaps = await CourseRoadmap.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
-      runValidators: true,
-    });
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid roadmap ID.",
+      });
+    }
 
-    if (!CourseRoadmaps) {
-      return res.status(404).json({ success: false, message: "CourseRoadmap not found" });
+    const roadmap = await CourseRoadmap.findByIdAndUpdate(
+      req.params.id,
+      req.body,
+      { new: true, runValidators: true }
+    );
+
+    if (!roadmap) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Course roadmap not found." });
     }
 
     res.json({
       success: true,
-      data: CourseRoadmaps,
+      message: "Roadmap updated successfully.",
+      data: roadmap,
     });
   } catch (err) {
     next(err);
   }
 });
 
-// DELETE /api/CourseRoadmap/:id -> Delete a CourseRoadmap
-router.delete("/:id", async (req, res, next) => {
+// DELETE /api/courseroadmap/:id -> Delete roadmap (Admin only)
+router.delete("/:id", verifyToken, requireAdmin, async (req, res, next) => {
   try {
-    const CourseRoadmap= await CourseRoadmap.findByIdAndDelete(req.params.id);
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid roadmap ID.",
+      });
+    }
 
-    if (!CourseRoadmap) {
-      return res.status(404).json({ success: false, message: "CourseRoadmap not found" });
+    const roadmap = await CourseRoadmap.findByIdAndDelete(req.params.id);
+    if (!roadmap) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Course roadmap not found." });
     }
 
     res.json({
       success: true,
-      message: "CourseRoadmap deleted successfully",
+      message: "Course roadmap deleted successfully.",
     });
   } catch (err) {
     next(err);
   }
 });
 
-module.exports=router;
+module.exports = router;

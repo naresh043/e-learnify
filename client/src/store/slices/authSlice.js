@@ -6,7 +6,7 @@ export const isAuth = createSlice({
     addAuth: (state, action) => {
       return action.payload;
     },
-    removeAuth: (state, action) => null,
+    removeAuth: () => null,
   },
 });
 

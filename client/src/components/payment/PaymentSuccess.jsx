@@ -1,50 +1,64 @@
-// components/PaymentSuccessPopup.jsx
 import Lottie from "lottie-react";
+import { Download, ArrowRight } from "lucide-react";
 import successAnim from "../../assets/lottie/payment-success.json";
-import "../../styles/common/paymentSuccess.css";
+import { Modal, Button } from "../ui";
+import { formatCurrency, formatDate } from "../../utils/formatters";
+import styles from "./paymentSuccess.module.css";
 
-const PaymentSuccessPopup = ({
+export default function PaymentSuccessPopup({
   open,
   receipt,
+  onClose,
   onDashboard,
   onDownload,
-}) => {
-  if (!open) return null;
-
+}) {
   return (
-    <div className="popup-overlay">
-      <div className="popup-card">
-        <Lottie
-          animationData={successAnim}
-          loop={false}
-          className="popup-lottie"
-        />
+    <Modal open={open} onClose={onClose} title="Enrollment Confirmed" maxWidth={480}>
+      <div className={styles.body}>
+        <Lottie animationData={successAnim} loop={false} className={styles.lottie} />
+        <h4 className={styles.heading}>Payment Successful</h4>
+        <p className={styles.subtitle}>
+          You now have full access to this course in your learning workspace.
+        </p>
 
-        <h2>Payment Successful 🎉</h2>
-        <p>You are successfully enrolled</p>
+        {receipt && (
+          <div className={styles.receiptBox}>
+            <div className={styles.row}>
+              <span className={styles.label}>Course</span>
+              <span className={styles.value}>{receipt.courseName}</span>
+            </div>
+            <div className={styles.row}>
+              <span className={styles.label}>Amount</span>
+              <span className={`${styles.value} tabular-nums`}>
+                {formatCurrency(receipt.amount, receipt.currency || "INR")}
+              </span>
+            </div>
+            <div className={styles.row}>
+              <span className={styles.label}>Payment ID</span>
+              <span className={`${styles.value} mono`}>{receipt.paymentId}</span>
+            </div>
+            <div className={styles.row}>
+              <span className={styles.label}>Order ID</span>
+              <span className={`${styles.value} mono`}>{receipt.orderId}</span>
+            </div>
+            <div className={styles.row}>
+              <span className={styles.label}>Date</span>
+              <span className={styles.value}>
+                {formatDate(receipt.date, "MMM dd, yyyy, hh:mm a")}
+              </span>
+            </div>
+          </div>
+        )}
 
-        {/* 🧾 Receipt Section */}
-        <div className="receipt-box">
-          <div><span>Course</span><span>{receipt.courseName}</span></div>
-          <div><span>Amount</span><span>₹{receipt.amount}</span></div>
-          <div><span>Payment ID</span><span>{receipt.paymentId}</span></div>
-          <div><span>Order ID</span><span>{receipt.orderId}</span></div>
-          <div><span>Date</span><span>{receipt.date}</span></div>
-        </div>
-
-        {/* 🎯 Actions */}
-        <div className="popup-actions">
-          <button onClick={onDashboard} className="primary-btn">
-            Go to Dashboard
-          </button>
-
-          <button onClick={onDownload} className="secondary-btn">
-            Download Receipt
-          </button>
+        <div className={styles.actions}>
+          <Button variant="secondary" fullWidth onClick={onDownload}>
+            <Download size={16} /> Download PDF
+          </Button>
+          <Button variant="primary" fullWidth onClick={onDashboard}>
+            Go to My Learning <ArrowRight size={16} />
+          </Button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
-};
-
-export default PaymentSuccessPopup;
+}

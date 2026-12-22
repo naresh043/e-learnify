@@ -17,7 +17,6 @@ const enrollmentSchema = new Schema(
       index: true,
     },
 
-    // 🔐 PAYMENT INFO
     payment: {
       provider: {
         type: String,
@@ -64,7 +63,8 @@ const enrollmentSchema = new Schema(
   { timestamps: true }
 );
 
-// Prevent duplicate enrollments for the same user+course
 enrollmentSchema.index({ user: 1, course: 1 }, { unique: true });
+enrollmentSchema.index({ user: 1, status: 1 });
+enrollmentSchema.index({ course: 1, status: 1 });
 
 module.exports = mongoose.model("Enrollment", enrollmentSchema);

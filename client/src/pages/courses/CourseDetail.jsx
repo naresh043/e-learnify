@@ -1,428 +1,573 @@
-import { useParams, useNavigate } from "react-router-dom";
-import { useEffect, useState } from "react";
-import axiosInstance from "../../config/axiosConfig";
-import LoadingSpinneer from "../../components/common/LoadingSpinner";
-import "../../styles/courses/courseDetail.css";
-import { useDispatch, useSelector } from "react-redux";
+import { useEffect, useState, useCallback } from "react";
+import { useParams, useNavigate, Link } from "react-router-dom";
+import { useDispatch } from "react-redux";
 import { toast } from "react-toastify";
 import {
   ArrowLeft,
   ArrowRight,
-  Star,
   Award,
+  Bookmark,
+  CheckCircle2,
   Clock,
-  DollarSign,
-  BookOpen,
-  CheckCircle,
+  ExternalLink,
+  Layers,
+  Star,
   User,
-  Tag,
-  Info,
-  BarChart2,
-  Play,
   Users,
-  Target,
-} from "react-feather";
-import { addExistedEnrolls } from "../../store/slices/enrolledCoursesSlice";
-import { getProfile } from "../../utils/getUser";
-import { addUser } from "../../store/slices/userSlice";
-import PaymentSuccessPopup from "../../components/payment/PaymentSuccess";
+  MessageSquarePlus,
+} from "lucide-react";
+import { coursesAPI, enrollmentAPI, paymentAPI, userAPI } from "../../services/api";
+import { getErrorMessage } from "../../config/axiosConfig";
+import { DEFAULT_AVATAR, FALLBACK_COURSE_IMAGE, RAZORPAY_KEY_ID } from "../../config/constants";
+import { formatCurrency, formatDate } from "../../utils/formatters";
 import { downloadReceipt } from "../../utils/downloadReceipt";
+import { addExistedEnrolls } from "../../store/slices/enrolledCoursesSlice";
+import { addUser } from "../../store/slices/userSlice";
+import { useAuth } from "../../hooks/useAuth";
+import PaymentSuccessPopup from "../../components/payment/PaymentSuccess";
+import {
+  Button,
+  Badge,
+  Breadcrumbs,
+  Skeleton,
+  ErrorState,
+  EmptyState,
+  StarRating,
+  uiStyles,
+} from "../../components/ui";
+import styles from "../../styles/courses/courseDetail.module.css";
 
-const DynamicPage = () => {
-  const navigate = useNavigate();
+export default function CourseDetail({ isPublic = false }) {
   const { courseId } = useParams();
-  const [data, setData] = useState(null);
+  const navigate = useNavigate();
+  const dispatch = useDispatch();
+  const { isAuth } = useAuth();
+
+  const [course, setCourse] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState("");
   const [isEnrolled, setIsEnrolled] = useState(false);
-  const [checkingEnrollment, setCheckingEnrollment] = useState(true);
-  const [showPopup, setShowPopup] = useState(false);
+  const [isSaved, setIsSaved] = useState(false);
+  const [actionLoading, setActionLoading] = useState(false);
+  const [showReceipt, setShowReceipt] = useState(false);
   const [receipt, setReceipt] = useState(null);
 
-  console.log(receipt, "recipttttttttttttttttttt");
+  // Review form state
+  const [rating, setRating] = useState(5);
+  const [difficultyLevel, setDifficultyLevel] = useState("Beginner");
+  const [feedback, setFeedback] = useState("");
+  const [suggestions, setSuggestions] = useState("");
+  const [submittingReview, setSubmittingReview] = useState(false);
 
-  const userData = useSelector((state) => state?.user) || {};
-  const enrollData = useSelector((state) => state?.enrolledCourses) || [];
-  const dispatch = useDispatch();
-
-  const getEnrolledCourses = async () => {
+  const loadCourse = useCallback(async () => {
+    setLoading(true);
+    setError("");
     try {
-      const response = await axiosInstance.get(
-        "/api/enrollments/me/enrolled-courses"
-      );
-      const enrolled = response?.data?.data || [];
-      // console.log(enrolled, "enroll data", courseId, "courseId");
+      const courseRes = await coursesAPI.getById(courseId);
+      setCourse(courseRes.data?.data || null);
 
-      dispatch(addExistedEnrolls(enrolled));
+      if (isAuth) {
+        const [enrolledRes, completedRes, savedRes] = await Promise.all([
+          enrollmentAPI.getEnrolled(),
+          enrollmentAPI.getCompleted(),
+          userAPI.getSavedCourses(),
+        ]);
 
-      const alreadyEnrolled = enrolled.some(
-        (item) => item?.course?._id === courseId
-      );
-      setIsEnrolled(alreadyEnrolled);
-    } catch (error) {
-      console.error("ERROR: ", error);
-    } finally {
-      setCheckingEnrollment(false);
-    }
-  };
+        const activeList = enrolledRes.data?.data || [];
+        const completedList = completedRes.data?.data || [];
+        const savedList = savedRes.data?.data || [];
 
-  // const isEnrolled = enrollData?.some?.((course) => course?._id === data?._id);
-  // console.log(enrollData, "120310");
-  // console.log(isEnrolled);
-
-  const fetchedData = async () => {
-    try {
-      const response = await axiosInstance.get(`/api/courses/${courseId}`);
-      setData(response?.data?.data);
-      setLoading(false);
+        dispatch(addExistedEnrolls(activeList));
+        setIsEnrolled(
+          activeList.some((item) => item?.course?._id === courseId) ||
+            completedList.some((item) => item?._id === courseId)
+        );
+        setIsSaved(savedList.some((item) => item?._id === courseId));
+      }
     } catch (err) {
-      setError("Error occurred while fetching data.");
+      setError(getErrorMessage(err, "Could not load this course."));
+    } finally {
       setLoading(false);
-      console.error("Error occurred:", err);
+    }
+  }, [courseId, isAuth, dispatch]);
+
+  useEffect(() => {
+    if (courseId) loadCourse();
+  }, [courseId, loadCourse]);
+
+  const refreshProfile = async () => {
+    const res = await userAPI.getProfile();
+    if (res.data?.data) dispatch(addUser(res.data.data));
+  };
+
+  const handleToggleBookmark = async () => {
+    if (!isAuth) {
+      navigate("/login");
+      return;
+    }
+    try {
+      if (isSaved) {
+        await userAPI.unsaveCourse(courseId);
+        setIsSaved(false);
+        toast.success("Removed from saved courses.");
+      } else {
+        await userAPI.saveCourse(courseId);
+        setIsSaved(true);
+        toast.success("Saved to bookmarks.");
+      }
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Could not update bookmark."));
     }
   };
-  useEffect(() => {
-    // if (courseId) {
-    //   fetchedData();
-    // }
 
-    // if (!enrollData || Object.keys(enrollData).length === 0) {
-    //   getEnrolledCourses();
-    // }
-    if (courseId) {
-      fetchedData();
-      getEnrolledCourses();
+  const handleFreeEnroll = async () => {
+    if (!isAuth) {
+      navigate("/login");
+      return;
     }
-  }, [courseId]);
-
-  const handleBack = () => navigate("/app/courses");
-
-  const handlePayment = async () => {
-    console.log("raz btn clicked");
+    setActionLoading(true);
     try {
-      const orderRes = await axiosInstance.post("/api/payment/create-order", {
-        amount: data.price, // dynamic price
-        courseId: data._id,
-      });
+      await enrollmentAPI.enroll(course._id);
+      setIsEnrolled(true);
+      await refreshProfile();
+      toast.success("Enrolled successfully! Added to My Learning.");
+    } catch (err) {
+      if (err.response?.status === 409) {
+        setIsEnrolled(true);
+        toast.info("You are already enrolled in this course.");
+      } else {
+        toast.error(getErrorMessage(err, "Enrollment failed."));
+      }
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handlePaidEnroll = async () => {
+    if (!isAuth) {
+      navigate("/login");
+      return;
+    }
+    if (!window.Razorpay) {
+      toast.error("Payment checkout script failed to load. Please refresh and try again.");
+      return;
+    }
+
+    setActionLoading(true);
+    try {
+      const orderRes = await paymentAPI.createOrder(course._id);
+      const order = orderRes.data;
 
       const options = {
-        key: "rzp_test_RvsMPlknvil3gO", // test key only
-        amount: orderRes.data.amount,
-        currency: "INR",
-        name: "E-Learning App",
-        description: data.courseName,
-        order_id: orderRes.data.id,
-
-        handler: async function (response) {
-          const verifyRes = await axiosInstance.post(
-            "/api/payment/verify-payment",
-            {
+        key: order.keyId || RAZORPAY_KEY_ID,
+        amount: order.amount,
+        currency: order.currency || "INR",
+        name: "E-Tech Learning",
+        description: course.courseName,
+        order_id: order.id,
+        handler: async (response) => {
+          try {
+            const verifyRes = await paymentAPI.verifyPayment({
               ...response,
-              courseId: data._id,
+              courseId: course._id,
+            });
+            if (verifyRes.data?.success) {
+              setIsEnrolled(true);
+              await refreshProfile();
+              setReceipt(verifyRes.data.receipt || null);
+              setShowReceipt(true);
+              toast.success("Payment verified! You are enrolled.");
             }
-          );
-          if (verifyRes.data.success) {
-            setIsEnrolled(true);
-            await getEnrolledCourses();
-
-            const userData = await getProfile();
-            dispatch(addUser(userData));
-            setReceipt(verifyRes.data.receipt);
-            setShowPopup(true);
+          } catch (verifyErr) {
+            toast.error(getErrorMessage(verifyErr, "Payment verification failed."));
           }
         },
-
-        theme: {
-          color: "#4f46e5",
-        },
+        theme: { color: "#4f46e5" },
       };
 
       const razor = new window.Razorpay(options);
-      razor.open();
-    } catch (error) {
-      console.error(error);
-      toast.error("Payment failed. Try again.");
-    }
-  };
-  const handleEnroll = async () => {
-    try {
-      if (isEnrolled) {
-        toast.warning("You are already enrolled in this course.");
-        return;
-      }
-
-      const response = await axiosInstance.post(
-        `/api/enrollments/courses/${data._id}/enroll`
-      );
-
-      if (response.status !== 200)
-        throw new Error("Failed to enroll in course.");
-
-      toast.success("Enrolled successfully!", {
-        autoClose: 1500,
+      razor.on("payment.failed", (evt) => {
+        toast.error(evt?.error?.description || "Payment failed. Please try again.");
       });
-
-      dispatch(addExistedEnrolls([...enrollData, data]));
-      await getEnrolledCourses(); // refresh Redux + local state
-      setIsEnrolled(true); // update local status
-      const userData = await getProfile();
-      dispatch(addUser(userData));
-    } catch (error) {
-      if (error?.response?.status === 409) {
-        toast.warning("You are already enrolled in this course.", {
-          autoClose: 2000,
-        });
-        setIsEnrolled(true);
-      } else {
-        toast.error("Enrollment failed. Try again.", {
-          autoClose: 2000,
-        });
-      }
+      razor.open();
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Unable to initiate payment."));
+    } finally {
+      setActionLoading(false);
     }
   };
 
-  if (loading)
+  const handleSubmitReview = async (e) => {
+    e.preventDefault();
+    if (!isAuth) {
+      navigate("/login");
+      return;
+    }
+    if (feedback.trim().length < 5) {
+      toast.error("Please write at least 5 characters of feedback.");
+      return;
+    }
+
+    setSubmittingReview(true);
+    try {
+      const res = await coursesAPI.submitReview(course._id, {
+        rating,
+        difficultyLevel,
+        feedback: feedback.trim(),
+        suggestions: suggestions.trim(),
+      });
+      const updated = res.data?.data;
+      if (updated) {
+        setCourse((prev) => ({
+          ...prev,
+          reviews: updated.reviews,
+          rating: updated.rating,
+          reviewsCount: updated.reviewsCount,
+        }));
+      }
+      setFeedback("");
+      setSuggestions("");
+      setRating(5);
+      toast.success("Thank you for sharing your review!");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Could not submit review."));
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
+
+  const coursesBase = isPublic && !isAuth ? "/courses" : "/app/courses";
+
+  if (loading) {
     return (
-      <div className="loading-container">
-        <LoadingSpinneer />
+      <div className={isPublic ? styles.publicWrap : ""}>
+        <Skeleton height={240} radius={20} />
+        <div className={styles.grid} style={{ marginTop: "1.5rem" }}>
+          <Skeleton height={360} radius={16} />
+          <Skeleton height={400} radius={16} />
+        </div>
       </div>
     );
-  if (error) return <div className="error-message">{error}</div>;
-  if (!data) return <div className="error-message">Course not found</div>;
+  }
+
+  if (error || !course) {
+    return (
+      <div className={isPublic ? styles.publicWrap : ""}>
+        <ErrorState
+          title="Course not found"
+          description={error || "We couldn't find the requested course."}
+          onRetry={loadCourse}
+          action={
+            <Link to={coursesBase}>
+              <Button variant="secondary">Back to Courses</Button>
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
+
+  const isFree = !course.price || Number(course.price) <= 0;
 
   return (
-    <main className="selected-course-container">
-      {/* Hero Section */}
-      <div className="hero-section">
-        <div className="hero-background">
-          <img src={data.courseLogo} alt="" className="hero-bg-image" />
-          <div className="hero-overlay"></div>
-        </div>
+    <div className={isPublic ? styles.publicWrap : ""}>
+      <Breadcrumbs
+        items={[
+          { label: isAuth ? "Dashboard" : "Home", to: isAuth ? "/app" : "/" },
+          { label: "Courses", to: coursesBase },
+          { label: course.courseName },
+        ]}
+      />
 
-        <div className="hero-content">
-          <div className="breadcrumb">
-            <span onClick={handleBack} className="breadcrumb-link">
-              Courses
+      {/* Hero */}
+      <section className={styles.hero}>
+        <img
+          src={course.courseLogo || FALLBACK_COURSE_IMAGE}
+          alt=""
+          className={styles.heroBg}
+          aria-hidden="true"
+        />
+        <div className={styles.heroContent}>
+          <div className={styles.badges}>
+            <Badge variant="primary">{course.category}</Badge>
+            <Badge variant="neutral">{course.courseLevel || "All Levels"}</Badge>
+            {course.completionCertificate && (
+              <Badge variant="accent">
+                <Award size={12} /> Certificate Included
+              </Badge>
+            )}
+          </div>
+          <h1 className={styles.heroTitle}>{course.courseName}</h1>
+          <div className={styles.heroMeta}>
+            <span className={styles.metaItem}>
+              <User size={15} /> {course.instructor || "Expert Instructor"}
             </span>
-            <span className="breadcrumb-separator">→</span>
-            <span className="breadcrumb-current">{data.courseName}</span>
-          </div>
-
-          <h1 className="hero-title">{data.courseName}</h1>
-
-          <div className="hero-meta">
-            <div className="meta-item">
-              <Tag size={16} />
-              <span>{data.category}</span>
-            </div>
-            <div className="meta-item">
-              <User size={16} />
-              <span>{data.instructor || "Expert Instructor"}</span>
-            </div>
-            <div className="meta-item rating-meta">
-              <Star size={16} className="star-icon" />
-              <span className="rating-value">{data.rating}</span>
-              <span className="rating-count">
-                ({data.reviewsCount} reviews)
+            <span className={styles.metaItem}>
+              <Clock size={15} /> {course.duration}
+            </span>
+            <span className={styles.metaItem}>
+              <Star size={15} fill="#f59e0b" color="#f59e0b" />
+              <strong>{Number(course.rating || 0).toFixed(1)}</strong>
+              <span style={{ opacity: 0.78 }}>({course.reviewsCount || 0} reviews)</span>
+            </span>
+            {course.enrolledCount > 0 && (
+              <span className={styles.metaItem}>
+                <Users size={15} /> {course.enrolledCount} enrolled
               </span>
-            </div>
+            )}
           </div>
         </div>
-      </div>
+      </section>
 
-      <div className="content-wrapper">
-        {/* Course Info Cards */}
-        <div className="info-cards-grid">
-          <div className="info-card">
-            <div className="info-card-icon duration">
-              <Clock size={24} />
-            </div>
-            <div className="info-card-content">
-              <h3>Duration</h3>
-              <p>{data.duration}</p>
-            </div>
-          </div>
+      <div className={styles.grid}>
+        {/* Left Details */}
+        <div className={styles.leftCol}>
+          <section className={styles.section}>
+            <h2 className={styles.sectionTitle}>About this course</h2>
+            <p className={styles.description}>{course.description}</p>
+          </section>
 
-          <div className="info-card">
-            <div className="info-card-icon price">
-              <DollarSign size={24} />
-            </div>
-            <div className="info-card-content">
-              <h3>Price</h3>
-              <p>{data.price || "Free"}</p>
-            </div>
-          </div>
-
-          <div className="info-card">
-            <div className="info-card-icon level">
-              <BarChart2 size={24} />
-            </div>
-            <div className="info-card-content">
-              <h3>Level</h3>
-              <p>{data.courseLevel || "All Levels"}</p>
-            </div>
-          </div>
-
-          <div className="info-card">
-            <div className="info-card-icon certificate">
-              <Award size={24} />
-            </div>
-            <div className="info-card-content">
-              <h3>Certificate</h3>
-              <p>{data.completionCertificate ? "Included" : "Not Available"}</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="main-content">
-          {/* Left Column */}
-          <div className="content-left">
-            {/* Course Description */}
-            <section className="content-section">
-              <div className="section-header">
-                <div className="section-icon-wrapper">
-                  <Info className="section-icon" />
-                </div>
-                <h2>About this Course</h2>
-              </div>
-              <div className="section-content">
-                <p className="course-description">
-                  {data.description ||
-                    "Discover the fundamentals and advanced concepts in this comprehensive course designed to enhance your skills and knowledge."}
-                </p>
-              </div>
-            </section>
-
-            {/* Key Takeaways */}
-            <section className="content-section">
-              <div className="section-header">
-                <div className="section-icon-wrapper takeaways">
-                  <Target className="section-icon" />
-                </div>
-                <h2>What You'll Learn</h2>
-              </div>
-              <div className="section-content">
-                <div className="takeaways-grid">
-                  {data.keyTakeaways?.map((takeaway, index) => (
-                    <div key={index} className="takeaway-item">
-                      <CheckCircle className="takeaway-icon" size={20} />
-                      <span>{takeaway}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </section>
-
-            {/* Prerequisites */}
-            <section className="content-section">
-              <div className="section-header">
-                <div className="section-icon-wrapper requirements">
-                  <BookOpen className="section-icon" />
-                </div>
-                <h2>Prerequisites</h2>
-              </div>
-              <div className="section-content">
-                <div className="requirements-list">
-                  {data.preRequirements?.map((req, index) => (
-                    <div key={index} className="requirement-item">
-                      <div className="requirement-bullet"></div>
-                      <span>{req}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </section>
-          </div>
-
-          {/* Right Column - Sticky Enrollment Card */}
-          <div className="content-right">
-            <div className="enrollment-card">
-              <div className="course-image-container">
-                <img
-                  src={data.courseLogo}
-                  alt={`${data.courseName} course`}
-                  className="course-preview-image"
-                />
-                <div className="play-overlay">
-                  <Play className="play-icon" />
-                </div>
-              </div>
-
-              <div className="enrollment-content">
-                <div className="price-section">
-                  <span className="current-price">{data.price || "Free"}</span>
-                  {data.originalPrice && (
-                    <span className="original-price">
-                      ${data.originalPrice}
-                    </span>
-                  )}
-                </div>
-
-                <div className="enrollment-features">
-                  <div className="feature-item">
-                    <Clock size={16} />
-                    <span>{data.duration} of content</span>
+          {course.keyTakeaways?.length > 0 && (
+            <section className={styles.section}>
+              <h2 className={styles.sectionTitle}>What you&apos;ll learn</h2>
+              <div className={styles.listGrid}>
+                {course.keyTakeaways.map((item, i) => (
+                  <div key={i} className={styles.checkItem}>
+                    <CheckCircle2
+                      size={18}
+                      color="var(--success)"
+                      style={{ flexShrink: 0, marginTop: 1 }}
+                    />
+                    <span>{item}</span>
                   </div>
-                  <div className="feature-item">
-                    <Users size={16} />
-                    <span>Lifetime access</span>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {course.preRequirements?.length > 0 && (
+            <section className={styles.section}>
+              <h2 className={styles.sectionTitle}>Prerequisites</h2>
+              <div className={styles.listGrid}>
+                {course.preRequirements.map((item, i) => (
+                  <div key={i} className={styles.checkItem}>
+                    <Layers
+                      size={17}
+                      color="var(--primary)"
+                      style={{ flexShrink: 0, marginTop: 2 }}
+                    />
+                    <span>{item}</span>
                   </div>
-                  {data.completionCertificate && (
-                    <div className="feature-item">
-                      <Award size={16} />
-                      <span>Certificate included</span>
-                    </div>
-                  )}
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Reviews */}
+          <section className={styles.section}>
+            <h2 className={styles.sectionTitle}>
+              Reviews ({course.reviews?.length || 0})
+            </h2>
+
+            {isAuth && (
+              <form className={styles.reviewForm} onSubmit={handleSubmitReview}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: 700 }}>
+                  <MessageSquarePlus size={18} color="var(--primary)" /> Share your feedback
                 </div>
 
-                {!checkingEnrollment && (
-                  <button
-                    onClick={() => {
-                      if (data.price && data.price > 0) {
-                        handlePayment(); // 💳 paid course
-                      } else {
-                        handleEnroll(); // 🆓 free course
-                      }
-                    }}
-                    className={`enroll-button ${isEnrolled ? "enrolled" : ""}`}
-                    disabled={isEnrolled}
-                  >
-                    {isEnrolled ? (
-                      <>
-                        <CheckCircle size={20} />
-                        Already Enrolled
-                      </>
-                    ) : data.price && data.price > 0 ? (
-                      <>
-                        Pay ₹{data.price} & Enroll
-                        <ArrowRight size={20} />
-                      </>
-                    ) : (
-                      <>
-                        Enroll for Free
-                        <ArrowRight size={20} />
-                      </>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "1.25rem", alignItems: "center" }}>
+                  <div className={uiStyles.fieldGroup}>
+                    <span className={uiStyles.fieldLabel}>Your rating</span>
+                    <StarRating value={rating} size={20} onChange={setRating} label="Your rating" />
+                  </div>
+
+                  <div className={uiStyles.fieldGroup} style={{ minWidth: 180 }}>
+                    <label htmlFor="review-difficulty" className={uiStyles.fieldLabel}>
+                      Perceived difficulty
+                    </label>
+                    <select
+                      id="review-difficulty"
+                      value={difficultyLevel}
+                      onChange={(e) => setDifficultyLevel(e.target.value)}
+                      className={uiStyles.fieldSelect}
+                    >
+                      <option value="Beginner">Beginner</option>
+                      <option value="Intermediate">Intermediate</option>
+                      <option value="Advanced">Advanced</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className={uiStyles.fieldGroup}>
+                  <label htmlFor="review-feedback" className={uiStyles.fieldLabel}>
+                    Feedback
+                  </label>
+                  <textarea
+                    id="review-feedback"
+                    value={feedback}
+                    onChange={(e) => setFeedback(e.target.value)}
+                    placeholder="What stood out about this course?"
+                    className={uiStyles.fieldTextarea}
+                    required
+                  />
+                </div>
+
+                <div className={uiStyles.fieldGroup}>
+                  <label htmlFor="review-suggestions" className={uiStyles.fieldLabel}>
+                    Suggestions (optional)
+                  </label>
+                  <input
+                    id="review-suggestions"
+                    type="text"
+                    value={suggestions}
+                    onChange={(e) => setSuggestions(e.target.value)}
+                    placeholder="Any improvements you'd recommend?"
+                    className={uiStyles.fieldInput}
+                  />
+                </div>
+
+                <Button type="submit" variant="primary" size="sm" loading={submittingReview} style={{ width: "fit-content" }}>
+                  Submit Review
+                </Button>
+              </form>
+            )}
+
+            {course.reviews?.length > 0 ? (
+              <div className={styles.reviewsList}>
+                {[...course.reviews].reverse().map((rev, i) => (
+                  <article key={rev._id || i} className={styles.reviewItem}>
+                    <div className={styles.reviewHead}>
+                      <div className={styles.reviewAuthorRow}>
+                        <img
+                          src={rev.image || DEFAULT_AVATAR}
+                          alt={rev.name}
+                          className={styles.reviewAvatar}
+                          onError={(e) => {
+                            e.currentTarget.src = DEFAULT_AVATAR;
+                          }}
+                        />
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: "0.9rem" }}>{rev.name}</div>
+                          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                            {formatDate(rev.date)} · {rev.difficultyLevel || "All Levels"}
+                          </div>
+                        </div>
+                      </div>
+                      <StarRating value={rev.rating} size={14} />
+                    </div>
+                    <p style={{ fontSize: "0.9rem", color: "var(--text-secondary)", lineHeight: 1.6 }}>
+                      {rev.feedback}
+                    </p>
+                    {rev.suggestions && (
+                      <p style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                        <strong>Suggestion:</strong> {rev.suggestions}
+                      </p>
                     )}
-                  </button>
-                )}
-
-                <button onClick={handleBack} className="back-button">
-                  <ArrowLeft size={18} />
-                  Back to Courses
-                </button>
+                  </article>
+                ))}
               </div>
+            ) : (
+              <EmptyState
+                title="No reviews yet"
+                description="Be the first learner to share feedback on this course."
+              />
+            )}
+          </section>
+        </div>
+
+        {/* Right Sticky Action Card */}
+        <aside className={styles.sideCard}>
+          <img
+            src={course.courseLogo || FALLBACK_COURSE_IMAGE}
+            alt={course.courseName}
+            className={styles.previewImg}
+            onError={(e) => {
+              e.currentTarget.src = FALLBACK_COURSE_IMAGE;
+            }}
+          />
+          <div className={styles.sideBody}>
+            <div className={styles.priceRow}>
+              <span className={`${styles.price} tabular-nums ${isFree ? styles.priceFree : ""}`}>
+                {formatCurrency(course.price)}
+              </span>
+              <Badge variant={isEnrolled ? "success" : isFree ? "accent" : "primary"}>
+                {isEnrolled ? "Enrolled" : isFree ? "Free Access" : "One-time"}
+              </Badge>
+            </div>
+
+            <div className={styles.features}>
+              <div className={styles.featureRow}>
+                <Clock size={16} color="var(--primary)" /> {course.duration} of learning
+              </div>
+              <div className={styles.featureRow}>
+                <Layers size={16} color="var(--primary)" /> Level: {course.courseLevel}
+              </div>
+              <div className={styles.featureRow}>
+                <Users size={16} color="var(--primary)" /> Self-paced lifetime access
+              </div>
+              {course.completionCertificate && (
+                <div className={styles.featureRow}>
+                  <Award size={16} color="var(--accent)" /> Completion certificate included
+                </div>
+              )}
+            </div>
+
+            <div className={styles.sideActions}>
+              {isEnrolled ? (
+                <>
+                  {course.courseLink && (
+                    <a href={course.courseLink} target="_blank" rel="noopener noreferrer">
+                      <Button variant="accent" fullWidth>
+                        Open Course <ExternalLink size={16} />
+                      </Button>
+                    </a>
+                  )}
+                  <Link to="/app/enrolledcourses">
+                    <Button variant="primary" fullWidth>
+                      Track in My Learning <ArrowRight size={16} />
+                    </Button>
+                  </Link>
+                </>
+              ) : (
+                <Button
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  loading={actionLoading}
+                  onClick={isFree ? handleFreeEnroll : handlePaidEnroll}
+                >
+                  {isFree
+                    ? "Enroll for Free"
+                    : `Pay ${formatCurrency(course.price)} & Enroll`}
+                  <ArrowRight size={17} />
+                </Button>
+              )}
+
+              <Button variant="secondary" fullWidth onClick={handleToggleBookmark}>
+                <Bookmark size={16} fill={isSaved ? "currentColor" : "none"} />
+                {isSaved ? "Saved in Bookmarks" : "Save for Later"}
+              </Button>
+
+              <Link to={coursesBase}>
+                <Button variant="ghost" fullWidth>
+                  <ArrowLeft size={16} /> Back to Courses
+                </Button>
+              </Link>
             </div>
           </div>
-        </div>
+        </aside>
       </div>
+
       <PaymentSuccessPopup
-        open={showPopup}
+        open={showReceipt}
         receipt={receipt}
-        onDashboard={() => navigate("/app/enrolledcourses")}
+        onClose={() => setShowReceipt(false)}
+        onDashboard={() => {
+          setShowReceipt(false);
+          navigate("/app/enrolledcourses");
+        }}
         onDownload={() => downloadReceipt(receipt)}
       />
-    </main>
+    </div>
   );
-};
-
-export default DynamicPage;
+}

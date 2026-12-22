@@ -1,6 +1,5 @@
-// models/Course.js
 const mongoose = require("mongoose");
-const validator = require("validator"); // npm i validator if not installed
+const validator = require("validator");
 
 const CourseRoadmapSchema = new mongoose.Schema(
   {
@@ -22,8 +21,7 @@ const CourseRoadmapSchema = new mongoose.Schema(
       type: String,
       trim: true,
       default: "General",
-      // Uncomment to enforce known categories:
-      // enum: ["Frontend", "Backend", "Fullstack", "DevOps", "Data", "Mobile", "General"],
+      index: true,
     },
     level: {
       type: String,
@@ -36,11 +34,9 @@ const CourseRoadmapSchema = new mongoose.Schema(
       trim: true,
     },
     estimatedTime: {
-      // Free‑form display string ("6 weeks", "10 hrs", etc.)
       type: String,
       trim: true,
     },
-    // Optional normalized numeric duration in hours if you want (not required)
     estimatedHours: {
       type: Number,
       min: [0, "estimatedHours cannot be negative."],
@@ -69,11 +65,7 @@ const CourseRoadmapSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-
-
-/**
- * Helpful compound index if you’ll frequently filter by category + level.
- */
-// CourseRoadmapSchema.index({ category: 1, level: 1 });
+CourseRoadmapSchema.index({ category: 1, level: 1 });
+CourseRoadmapSchema.index({ createdAt: -1 });
 
 module.exports = mongoose.model("CourseRoadmap", CourseRoadmapSchema);

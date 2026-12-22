@@ -1,241 +1,192 @@
-import React, { useState, useRef, useEffect } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
-import { useSelector } from "react-redux";
-import { useDispatch } from "react-redux";
-import { toast } from "react-toastify";
-import { addAuth } from "../../store/slices/authSlice";
-import { addUser } from "../../store/slices/userSlice";
-import axiosInstance from "../../config/axiosConfig";
-
-import "../../styles/common/navbar.css";
-import "react-toastify/dist/ReactToastify.css";
+import { useState, useEffect } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
+import { BookOpen, Menu, X, Sun, Moon, ArrowRight } from "lucide-react";
+import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../hooks/useAuth";
+import { Button } from "../ui";
+import styles from "./navbar.module.css";
 
-function Navbar() {
-  const [isOpen, setIsOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false); // State for hamburger menu
-  const menuRef = useRef();
-  const barsRef = useRef();
-
+export default function Navbar({ variant = "default" }) {
+  const [open, setOpen] = useState(false);
+  const { theme, toggleTheme } = useTheme();
+  const { isAuth } = useAuth();
   const location = useLocation();
-
-  const dispatch = useDispatch();
-  const { isAuth, user } = useAuth();
-  console.log(
-    { isAuth },
-    "helooooooooooooooooooooooooooooooooooooooooooooooooooo"
-  );
-
-  console.log(user);
-
-  const handleHamburger = () => {
-    setMenuOpen((prevMenuOpen) => !prevMenuOpen);
-  };
-  const handleLogOut = async () => {
-    console.log("LOG OUT");
-    setMenuOpen((prevMenuOpen) => !prevMenuOpen);
-    await axiosInstance.post(`/api/users/logout`, {});
-    dispatch(addAuth(false));
-    dispatch(addUser(null));
-    // Show toast after logout
-    toast.success("Logout successful!", {
-      position: "top-right",
-      autoClose: 1000,
-      hideProgressBar: false,
-      closeOnClick: true,
-      pauseOnHover: true,
-      draggable: true,
-      progress: undefined,
-    });
-  };
-
-  const handleAccountMouseEnter = () => {
-    setIsOpen(true);
-  };
-
-  const handleAccountMouseLeave = () => {
-    setIsOpen(false);
-  };
+  const isDark = variant === "dark";
 
   useEffect(() => {
-    const handleOutsideClick = (event) => {
-      if (
-        menuOpen &&
-        menuRef.current &&
-        !menuRef.current.contains(event.target) &&
-        barsRef.current &&
-        !barsRef.current.contains(event.target)
-      ) {
-        setMenuOpen(false);
-      }
-    };
+    setOpen(false);
+  }, [location.pathname, location.hash]);
 
-    document.addEventListener("mousedown", handleOutsideClick);
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
+      document.body.style.overflow = prev;
     };
-  }, [menuOpen]);
+  }, [open]);
+
+  const isLanding = location.pathname === "/";
+
+  const navItems = [
+    ...(isLanding
+      ? [
+          { label: "Features", href: "#features" },
+          { label: "How it works", href: "#workflow" },
+          { label: "Stack", href: "#stack" },
+        ]
+      : []),
+    { label: "Courses", to: "/courses" },
+    { label: "Roadmaps", to: "/roadmap" },
+  ];
 
   return (
-    <header className="navheader">
-      <nav className="NavBar">
-        <div className="navUpperPart">
-          <Link to="/" className="logoContainer">
-            <h1 className="logo">
-              <span className="logoLeft">E-</span>
-              <span className="logoRight">Tech</span>
-            </h1>
-          </Link>
-          <ul
-            ref={menuRef}
-            className={`linksContainer ${
-              menuOpen ? "linksContaineractive" : ""
-            }`}
-          >
-            {isAuth && (
-              <>
-                <li>
-                  <NavLink
-                    to="/app"
-                    end
-                    className={({ isActive }) =>
-                      isActive ? "active link" : "link"
-                    }
-                    onClick={handleHamburger}
-                  >
-                    <span>
-                      <i className="fa-solid fa-house navLinkIcon"></i>Home
-                    </span>
-                  </NavLink>
-                </li>
-                <li>
-                  <NavLink
-                    to="/app/courses"
-                    className={({ isActive }) =>
-                      isActive ? "active link" : "link"
-                    }
-                    onClick={handleHamburger}
-                  >
-                    <span>
-                      <i className="fa-solid fa-book-open  navLinkIcon"></i>
-                      Courses
-                    </span>
-                  </NavLink>
-                </li>
-                <li>
-                  <NavLink
-                    to="/app/roadmap"
-                    className={({ isActive }) =>
-                      isActive ? "active link" : "link"
-                    }
-                    onClick={handleHamburger}
-                  >
-                    <span>
-                      <i className="fa-solid fa-route navLinkIcon"></i>
-                      Roadmap
-                    </span>
-                  </NavLink>
-                </li>
-                <li>
-                  <NavLink
-                    to="/app/about"
-                    className={({ isActive }) =>
-                      isActive ? "active link" : "link"
-                    }
-                    onClick={handleHamburger}
-                  >
-                    <span>
-                      <i className="fa-solid fa-address-card"></i> About
-                    </span>
-                  </NavLink>
-                </li>
-                <li>
-                  <NavLink
-                    to="/app/enrolledcourses"
-                    className={({ isActive }) =>
-                      isActive ? "active link" : "link"
-                    }
-                    onClick={handleHamburger}
-                  >
-                    <span>
-                      <i className="fa-solid fa-graduation-cap"></i> Enrolled
-                    </span>
-                  </NavLink>
-                </li>
-              </>
-            )}
-            <li
-              className="Account-cont"
-              onMouseEnter={() => setIsOpen(true)}
-              onMouseLeave={() => setIsOpen(false)}
-            >
-              <div className="Account">
-                <img
-                  src={user?.avatar|| "https://t3.ftcdn.net/jpg/07/24/59/76/240_F_724597608_pmo5BsVumFcFyHJKlASG2Y2KpkkfiYUU.jpg"}
-                  alt="Profile"
-                  className="profile-image"
-                />
-                <i className="fa-solid fa-caret-down"></i>
-              </div>
+    <header className={`${styles.header} ${isDark ? styles.headerDark : ""}`}>
+      <div className={styles.inner}>
+        <Link to="/" className={`${styles.brand} ${isDark ? styles.brandDark : ""}`}>
+          <span className={styles.brandMark}>
+            <BookOpen size={18} />
+          </span>
+          E-Tech
+        </Link>
 
-              {isOpen && (
-                <ul className="account-dropdown">
-                  {isAuth ? (
-                    <>
-                      <li>
-                        <Link
-                          to="/app/me"
-                          className="link"
-                          onClick={handleHamburger}
-                        >
-                          <i className="fa-solid fa-user"></i> Profile
-                        </Link>
-                      </li>
-                      <li>
-                        <Link
-                          to="/app/me/account-settings"
-                          className="link"
-                          onClick={handleHamburger}
-                        >
-                          <i className="fa-solid fa-cog"></i> Account Settings
-                        </Link>
-                      </li>
-                      <li>
-                        <button onClick={handleLogOut} className="logoutbtn">
-                          <i
-                            className="fa-solid fa-sign-out-alt"
-                            id="logoutIcon"
-                          ></i>
-                          Logout
-                        </button>
-                      </li>
-                    </>
-                  ) : location?.pathname !== "/Login" ? (
-                    <li>
-                      <Link to="/Login" onClick={handleHamburger}>
-                        <i className="fa-solid fa-sign-in-alt"></i> Login
-                      </Link>
-                    </li>
-                  ) : (
-                    <li>
-                      <Link to="/Signup" onClick={handleHamburger}>
-                        <i className="fa-solid fa-user-plus"></i> Signup
-                      </Link>
-                    </li>
-                  )}
-                </ul>
-              )}
-            </li>
-          </ul>
-          <div className="bars" onClick={handleHamburger} ref={barsRef}>
-            <button>
-              <i className="fa-solid fa-bars"></i>
-            </button>
-          </div>
+        <nav className={styles.navLinks} aria-label="Primary">
+          {navItems.map((item) =>
+            item.href ? (
+              <a
+                key={item.label}
+                href={item.href}
+                className={`${styles.navLink} ${isDark ? styles.navLinkDark : ""}`}
+              >
+                {item.label}
+              </a>
+            ) : (
+              <Link
+                key={item.label}
+                to={item.to}
+                className={`${styles.navLink} ${isDark ? styles.navLinkDark : ""}`}
+              >
+                {item.label}
+              </Link>
+            )
+          )}
+        </nav>
+
+        <div className={styles.actions}>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className={`${styles.iconBtn} ${isDark ? styles.iconBtnDark : ""}`}
+            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+          >
+            {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+          </button>
+
+          {isAuth ? (
+            <Link to="/app">
+              <Button variant="primary" size="sm">
+                Go to Dashboard <ArrowRight size={15} />
+              </Button>
+            </Link>
+          ) : (
+            <>
+              <Link to="/login">
+                <Button
+                  variant={isDark ? "ghost" : "secondary"}
+                  size="sm"
+                  style={isDark ? { color: "#e2e8f0" } : undefined}
+                >
+                  Sign In
+                </Button>
+              </Link>
+              <Link to="/signup">
+                <Button variant="primary" size="sm">
+                  Get Started <ArrowRight size={15} />
+                </Button>
+              </Link>
+            </>
+          )}
         </div>
-      </nav>
+
+        <div className={styles.mobileControls}>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className={`${styles.iconBtn} ${isDark ? styles.iconBtnDark : ""}`}
+            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+          >
+            {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            className={`${styles.iconBtn} ${isDark ? styles.iconBtnDark : ""}`}
+            aria-label={open ? "Close menu" : "Open menu"}
+            aria-expanded={open}
+          >
+            {open ? <X size={19} /> : <Menu size={19} />}
+          </button>
+        </div>
+      </div>
+
+      <AnimatePresence>
+        {open && (
+          <motion.nav
+            className={styles.mobilePanel}
+            aria-label="Mobile navigation"
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.18 }}
+          >
+            {navItems.map((item) =>
+              item.href ? (
+                <a
+                  key={item.label}
+                  href={item.href}
+                  className={styles.mobileLink}
+                  onClick={() => setOpen(false)}
+                >
+                  {item.label}
+                </a>
+              ) : (
+                <Link
+                  key={item.label}
+                  to={item.to}
+                  className={styles.mobileLink}
+                  onClick={() => setOpen(false)}
+                >
+                  {item.label}
+                </Link>
+              )
+            )}
+            <div className={styles.mobileDivider} />
+            <div className={styles.mobileActions}>
+              {isAuth ? (
+                <Link to="/app" onClick={() => setOpen(false)}>
+                  <Button variant="primary" size="lg" fullWidth>
+                    Go to Dashboard <ArrowRight size={17} />
+                  </Button>
+                </Link>
+              ) : (
+                <>
+                  <Link to="/login" onClick={() => setOpen(false)}>
+                    <Button variant="secondary" size="lg" fullWidth>
+                      Sign In
+                    </Button>
+                  </Link>
+                  <Link to="/signup" onClick={() => setOpen(false)}>
+                    <Button variant="primary" size="lg" fullWidth>
+                      Get Started <ArrowRight size={17} />
+                    </Button>
+                  </Link>
+                </>
+              )}
+            </div>
+          </motion.nav>
+        )}
+      </AnimatePresence>
     </header>
   );
 }
-
-export default Navbar;

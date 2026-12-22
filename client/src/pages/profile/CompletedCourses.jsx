@@ -1,250 +1,226 @@
-import React, { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
+import { Link } from "react-router-dom";
+import { Award, CheckCircle2, ExternalLink, Search, Calendar } from "lucide-react";
+import { enrollmentAPI } from "../../services/api";
+import { getErrorMessage } from "../../config/axiosConfig";
+import { FALLBACK_COURSE_IMAGE } from "../../config/constants";
+import { formatDate } from "../../utils/formatters";
+import {
+  Button,
+  Badge,
+  Breadcrumbs,
+  Skeleton,
+  EmptyState,
+  ErrorState,
+  uiStyles,
+} from "../../components/ui";
 import styles from "../../styles/profile/completedCourses.module.css";
-import LoadingSpinner from "../../components/common/LoadingSpinner";
-import axiosInstance from "../../config/axiosConfig";
 
-const CompletedCourses = () => {
+export default function CompletedCourses() {
   const [courses, setCourses] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState("all");
-  const [sortBy, setSortBy] = useState("name");
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("all");
+  const [sortBy, setSortBy] = useState("recent");
 
-  useEffect(() => {
-    const fetchCompletedCourses = async () => {
-      try {
-        const res = await axiosInstance.get(
-          "/api/enrollments/me/completed-courses"
-        );
-
-        if (res.data?.success && Array.isArray(res.data.data)) {
-          setCourses(res.data.data);
-        } else {
-          setCourses([]);
-          console.warn("Unexpected API response:", res.data);
-        }
-      } catch (error) {
-        console.error("Failed to fetch completed courses", error);
-        setError("Failed to load courses. Please try again later.");
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchCompletedCourses();
+  const loadCompleted = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await enrollmentAPI.getCompleted();
+      setCourses(Array.isArray(res.data?.data) ? res.data.data : []);
+    } catch (err) {
+      setError(getErrorMessage(err, "Failed to load completed courses."));
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  // Get unique categories for filter dropdown
-  const categories = useMemo(() => {
-    const uniqueCategories = [...new Set(courses.map(course => course.category).filter(Boolean))];
-    return uniqueCategories.sort();
-  }, [courses]);
+  useEffect(() => {
+    loadCompleted();
+  }, [loadCompleted]);
 
-  // Filter and sort courses
-  const filteredAndSortedCourses = useMemo(() => {
-    let filtered = courses.filter(course => {
-      const matchesSearch = course.courseName?.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                           course.category?.toLowerCase().includes(searchTerm.toLowerCase());
-      const matchesCategory = selectedCategory === "all" || course.category === selectedCategory;
-      return matchesSearch && matchesCategory;
+  const categories = useMemo(
+    () => [...new Set(courses.map((c) => c.category).filter(Boolean))].sort(),
+    [courses]
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = courses.filter((c) => {
+      const matchSearch =
+        !q ||
+        c.courseName?.toLowerCase().includes(q) ||
+        c.category?.toLowerCase().includes(q);
+      const matchCat = category === "all" || c.category === category;
+      return matchSearch && matchCat;
     });
 
-    // Sort courses
-    filtered.sort((a, b) => {
-      switch (sortBy) {
-        case "name":
-          return (a.courseName || "").localeCompare(b.courseName || "");
-        case "category":
-          return (a.category || "").localeCompare(b.category || "");
-        default:
-          return 0;
-      }
+    return list.sort((a, b) => {
+      if (sortBy === "name") return (a.courseName || "").localeCompare(b.courseName || "");
+      if (sortBy === "category") return (a.category || "").localeCompare(b.category || "");
+      return new Date(b.completedAt || 0) - new Date(a.completedAt || 0);
     });
-
-    return filtered;
-  }, [courses, searchTerm, selectedCategory, sortBy]);
-
-  const handleRetry = () => {
-    setError(null);
-    setLoading(true);
-    // Re-trigger the useEffect by calling the fetch function directly
-    const fetchCompletedCourses = async () => {
-      try {
-        const res = await axiosInstance.get(
-          "/api/enrollments/me/completed-courses"
-        );
-
-        if (res.data?.success && Array.isArray(res.data.data)) {
-          setCourses(res.data.data);
-        } else {
-          setCourses([]);
-          console.warn("Unexpected API response:", res.data);
-        }
-      } catch (error) {
-        console.error("Failed to fetch completed courses", error);
-        setError("Failed to load courses. Please try again later.");
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchCompletedCourses();
-  };
-
-  if (loading) {
-    return (
-      <div className={styles.loadingContainer}>
-        <LoadingSpinner />
-        <p className={styles.loadingText}>Loading your completed courses...</p>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className={styles.errorContainer}>
-        <div className={styles.errorIcon}>⚠️</div>
-        <h3 className={styles.errorTitle}>Oops! Something went wrong</h3>
-        <p className={styles.errorMessage}>{error}</p>
-        <button className={styles.retryButton} onClick={handleRetry}>
-          Try Again
-        </button>
-      </div>
-    );
-  }
-
-  if (!courses || courses.length === 0) {
-    return (
-      <div className={styles.emptyContainer}>
-        <div className={styles.emptyIcon}>🎓</div>
-        <h3 className={styles.emptyTitle}>No Completed Courses Yet</h3>
-        <p className={styles.emptyMessage}>
-          Start learning and complete your first course to see it here!
-        </p>
-      </div>
-    );
-  }
+  }, [courses, search, category, sortBy]);
 
   return (
-    <div className={styles.pageContainer}>
-      <div className={styles.header}>
-        <h1 className={styles.pageTitle}>
-          <span className={styles.titleIcon}>🏆</span>
-          Completed Courses
-          <span className={styles.courseCount}>({courses.length})</span>
-        </h1>
-        <hr className={styles.titleDivider} />
+    <div>
+      <Breadcrumbs
+        items={[
+          { label: "Dashboard", to: "/app" },
+          { label: "Completed Courses" },
+        ]}
+      />
+
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Completed Courses ({courses.length})</h1>
+          <p className="page-subtitle">
+            Every course you&apos;ve finished, with completion dates and quick access to revisit.
+          </p>
+        </div>
+        <Link to="/app/enrolledcourses">
+          <Button variant="secondary" size="sm">
+            View Active Courses
+          </Button>
+        </Link>
       </div>
 
-      <div className={styles.controls}>
-        <div className={styles.searchContainer}>
-          <input
-            type="text"
-            placeholder="Search courses..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className={styles.searchInput}
-          />
-          <span className={styles.searchIcon}>🔍</span>
-        </div>
-
-        <div className={styles.filtersContainer}>
+      {!loading && !error && courses.length > 0 && (
+        <div className={styles.toolbar}>
+          <div style={{ position: "relative" }}>
+            <Search
+              size={16}
+              style={{
+                position: "absolute",
+                left: "0.85rem",
+                top: "50%",
+                transform: "translateY(-50%)",
+                color: "var(--text-subtle)",
+              }}
+            />
+            <input
+              type="search"
+              placeholder="Search completed courses..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className={uiStyles.fieldInput}
+              style={{ paddingLeft: "2.45rem" }}
+              aria-label="Search completed courses"
+            />
+          </div>
           <select
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-            className={styles.filterSelect}
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            className={uiStyles.fieldSelect}
+            aria-label="Filter by category"
           >
             <option value="all">All Categories</option>
-            {categories.map(category => (
-              <option key={category} value={category}>
-                {category}
+            {categories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
               </option>
             ))}
           </select>
-
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
-            className={styles.filterSelect}
+            className={uiStyles.fieldSelect}
+            aria-label="Sort completed courses"
           >
-            <option value="name">Sort by Name</option>
-            <option value="category">Sort by Category</option>
+            <option value="recent">Sort: Most Recent</option>
+            <option value="name">Sort: Name A–Z</option>
+            <option value="category">Sort: Category</option>
           </select>
         </div>
-      </div>
+      )}
 
-      {filteredAndSortedCourses.length === 0 ? (
-        <div className={styles.noResultsContainer}>
-          <div className={styles.noResultsIcon}>🔍</div>
-          <h3 className={styles.noResultsTitle}>No courses found</h3>
-          <p className={styles.noResultsMessage}>
-            Try adjusting your search or filter criteria.
-          </p>
+      {loading ? (
+        <div className={styles.grid}>
+          {[1, 2, 3].map((i) => (
+            <Skeleton key={i} height={190} radius={16} />
+          ))}
         </div>
+      ) : error ? (
+        <ErrorState title="Could not load history" description={error} onRetry={loadCompleted} />
+      ) : courses.length === 0 ? (
+        <EmptyState
+          icon={Award}
+          title="No completed courses yet"
+          description="Set any enrolled course's progress to 100% to celebrate your achievement here."
+          action={
+            <Link to="/app/enrolledcourses">
+              <Button variant="primary">Go to My Learning</Button>
+            </Link>
+          }
+        />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          icon={Search}
+          title="No matches found"
+          description="Try clearing your search or selecting another category."
+        />
       ) : (
-        <div className={styles.container}>
-          {filteredAndSortedCourses.map((course, index) => (
-            <div 
-              className={styles.card} 
-              key={course._id || `${course.courseName}-${index}`}
-              style={{ animationDelay: `${(index % 6) * 0.1}s` }}
-            >
-              <div className={styles.completedBadge}>
-                <span className={styles.checkmark}>✓</span>
-                <span>COMPLETED</span>
-              </div>
-              
-              {course.courseLogo ? (
+        <div className={styles.grid}>
+          {filtered.map((course) => (
+            <article key={course.enrollmentId || course._id} className={styles.card}>
+              <div className={styles.top}>
                 <img
-                  src={course.courseLogo}
-                  alt={`${course.courseName || "Course"} logo`}
+                  src={course.courseLogo || FALLBACK_COURSE_IMAGE}
+                  alt={course.courseName}
                   className={styles.logo}
                   onError={(e) => {
-                    e.target.style.display = 'none';
-                    e.target.nextSibling.style.display = 'flex';
+                    e.currentTarget.src = FALLBACK_COURSE_IMAGE;
                   }}
                 />
-              ) : null}
-              
-              <div 
-                className={styles.defaultLogo}
-                style={{ display: course.courseLogo ? 'none' : 'flex' }}
-              >
-                📚
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", marginBottom: 4 }}>
+                    <Badge variant="success">
+                      <CheckCircle2 size={12} /> Completed
+                    </Badge>
+                    {course.completionCertificate && (
+                      <Badge variant="accent">
+                        <Award size={12} /> Certificate
+                      </Badge>
+                    )}
+                  </div>
+                  <h2 className={styles.title}>{course.courseName}</h2>
+                </div>
               </div>
 
-              <h3 className={styles.name}>
-                {course.courseName || "Untitled Course"}
-              </h3>
-              
-              {course.category && (
-                <p className={styles.category}>{course.category}</p>
-              )}
-              
-              <div className={styles.cardActions}>
-                {course.courseLink ? (
+              <div className={styles.meta}>
+                {course.category && <Badge variant="primary">{course.category}</Badge>}
+                {course.completedAt && (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <Calendar size={13} /> {formatDate(course.completedAt)}
+                  </span>
+                )}
+              </div>
+
+              <div className={styles.actions}>
+                {course.courseLink && (
                   <a
                     href={course.courseLink}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className={styles.link}
+                    style={{ flex: 1 }}
                   >
-                    <span>View Course</span>
-                    <span className={styles.linkIcon}>→</span>
+                    <Button variant="primary" size="sm" fullWidth>
+                      Revisit <ExternalLink size={14} />
+                    </Button>
                   </a>
-                ) : (
-                  <div className={styles.noLinkPlaceholder}>
-                    Course Completed
-                  </div>
                 )}
+                <Link to={`/app/courses/${course._id}`} style={{ flex: 1 }}>
+                  <Button variant="secondary" size="sm" fullWidth>
+                    Course Info
+                  </Button>
+                </Link>
               </div>
-            </div>
+            </article>
           ))}
         </div>
       )}
     </div>
   );
-};
-
-export default CompletedCourses;
+}

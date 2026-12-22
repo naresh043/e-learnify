@@ -1,169 +1,212 @@
-import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import "../../styles/roadmaps/roadmaps.css";
-import LoadingSpinner from "../../components/common/LoadingSpinner";
-import axiosInstance from "../../config/axiosConfig";
+import { useEffect, useState, useCallback } from "react";
+import { Search, Map, Clock, Users, Calendar, ExternalLink, RotateCcw } from "lucide-react";
+import { roadmapsAPI } from "../../services/api";
+import { getErrorMessage } from "../../config/axiosConfig";
+import { FALLBACK_COURSE_IMAGE } from "../../config/constants";
+import { formatDate } from "../../utils/formatters";
 import useScrollRestoration from "../../hooks/useScrollRestoration";
+import {
+  Button,
+  Badge,
+  CourseCardSkeleton,
+  EmptyState,
+  ErrorState,
+  uiStyles,
+} from "../../components/ui";
+import styles from "../../styles/roadmaps/roadmaps.module.css";
 
-const RoadmapCourseCard = () => {
-  const [courses, setCourses] = useState([]);
-  const [loading, setLoading] = useState(true); // Loading state
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState("");
+const LEVELS = ["all", "Beginner", "Intermediate", "Advanced", "All"];
 
-  useScrollRestoration("roadmap-scroll")
+export default function Roadmaps({ isPublic = false }) {
+  const [roadmaps, setRoadmaps] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("all");
+  const [level, setLevel] = useState("all");
 
-  // Fetch data from the API
+  useScrollRestoration("roadmap-scroll");
+
+  const loadRoadmaps = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await roadmapsAPI.list({
+        search: search.trim() || undefined,
+        category: category !== "all" ? category : undefined,
+        level: level !== "all" ? level : undefined,
+      });
+      setRoadmaps(res.data?.data || []);
+      setCategories(res.data?.categories || []);
+    } catch (err) {
+      setError(getErrorMessage(err, "Failed to load developer roadmaps."));
+    } finally {
+      setLoading(false);
+    }
+  }, [search, category, level]);
+
   useEffect(() => {
-    const fetchData = async () => {
-      setLoading(true); // Start loading
-      try {
-        const response = await axiosInstance.get('/api/courseroadmap/')
-        console.log(response?.data?.data)
-        setCourses(response?.data?.data);
-        if (!response)
-          throw new Error(`HTTP error! status: ${response.status}`);
-      } catch (error) {
-        console.error("Error fetching data:", error);
-      } finally {
-        setLoading(false); // Stop loading
-      }
-    };
-    fetchData();
-  }, []);
+    const timer = setTimeout(loadRoadmaps, search ? 260 : 0);
+    return () => clearTimeout(timer);
+  }, [loadRoadmaps, search]);
 
-  // Filter logic
-  const filteredCourses = courses.filter((course) => {
-    const matchesSearch = course.coursename
-      ?.toLowerCase()
-      .includes(searchQuery.toLowerCase());
-    const matchesCategory =
-      selectedCategory === "" || course.category === selectedCategory;
-    return matchesSearch && matchesCategory;
-  });
-
-  const courseCards = filteredCourses.map((course) => (
-    <div className="Rodamap-card" id="course-card" key={course._id}>
-      <div className="road-card-header">
-        <img
-          src={course.courseRoadmapLogo || "fallback-image.jpg"}
-          alt={`${course.courseName} Logo`}
-          className=""
-        />
-      </div>
-      <h3>{course.coursename}</h3>
-      <hr />
-      <div className="card-body">
-        <p>
-          <strong>Category:</strong> {course.category || "N/A"}
-        </p>
-        <p>
-          <strong>Level:</strong> {course.level || "N/A"}
-        </p>
-        <p>
-          <strong>Description:</strong> {course.description || "N/A"}
-        </p>
-        <p>
-          <strong>Estimated Time:</strong> {course.estimatedTime || "N/A"}
-        </p>
-        <p>
-          <strong>Prerequisites:</strong> {course.prerequisites || "N/A"}
-        </p>
-        <p>
-          <strong>Target Audience:</strong> {course.targetAudience || "N/A"}
-        </p>
-        <p>
-          <strong>Last Updated:</strong> {course.lastUpdated || "N/A"}
-        </p>
-        <div className="roadmap-card-footer">
-          <button className="vivewroadmapbtn">
-            <a
-              href={course.courseRoadmapLink || "#"}
-              target="_self"
-              rel="noopener noreferrer"
-            >
-              View Roadmap
-              <i className="fas fa-arrow-right"></i>
-            </a>
-          </button>
-        </div>
-      </div>
-    </div>
-  ));
+  const hasFilters = Boolean(search.trim()) || category !== "all" || level !== "all";
 
   return (
-    <>
-    {/* <Navbar/> */}
-    <div className="roadmap-body">
-      {/* Search and Filter Section */}
-     
-
-        {/* Display Loading Indicator */}
-        {loading ? (
-         <div className="loadind_roadmap"> <LoadingSpinner/></div>
-        ) : (
-        <div className="raodmap_header">
-          <h2>Developer Roadmaps</h2>
-          <div className="roadmap_filter_container">
-            <select
-              value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
-              className="category-filter"
-            >
-              <option value="">All Categories</option>
-              <option value="Programming">Programming</option>
-              <option value="Database">Database</option>
-              <option value="DevOps">DevOps</option>
-              <option value="Cloud Computing">Cloud Computing</option>
-              <option value="Operating Systems">Operating Systems</option>
-              <option value="Mobile Development">Mobile Development</option>
-              <option value="Core Concepts">Core Concepts</option>
-              <option value="Software Engineering">Software Engineering</option>
-              <option value="AI and Machine Learning">
-                AI and Machine Learning
-              </option>
-              <option value="UI/UX Design">UI/UX Design</option>
-            </select>
-            <div className="raodmap-search_container">
-              <input
-                type="text"
-                placeholder="Search courses..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="search-input"
-              />
-              <span className="search_icon">
-                <i className="fa-solid fa-magnifying-glass"></i>
-              </span>
-            </div>
-          </div>
-         
-            <hr id="custom-hr" />
-
-
-
-
-          <div className="card-container">
-            {courseCards.length > 0 ? (
-              courseCards
-            ) : (
-              <div className="no-courses-container">
-                <img
-                  src="https://res.cloudinary.com/dv5tozhs3/image/upload/v1732542334/_889df780-3e78-46b2-8665-f26fcd6518f1_nu8n1t.jpg"
-                  alt="No Courses Found"
-                  className="no-courses-message"
-                />
-              </div>
-            )}
-          </div>
-          </div> 
+    <div className={isPublic ? styles.publicWrap : ""}>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Developer Roadmaps</h1>
+          <p className="page-subtitle">
+            Structured learning paths to guide what to study next across engineering domains.
+          </p>
+        </div>
+        {hasFilters && (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setSearch("");
+              setCategory("all");
+              setLevel("all");
+            }}
+          >
+            <RotateCcw size={14} /> Reset Filters
+          </Button>
         )}
       </div>
-   
 
-    {/* <Footer/> */}
-    </>
+      <div className={styles.toolbar}>
+        <div style={{ position: "relative" }}>
+          <Search
+            size={16}
+            style={{
+              position: "absolute",
+              left: "0.85rem",
+              top: "50%",
+              transform: "translateY(-50%)",
+              color: "var(--text-subtle)",
+            }}
+          />
+          <input
+            type="search"
+            placeholder="Search roadmaps..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className={uiStyles.fieldInput}
+            style={{ paddingLeft: "2.45rem" }}
+            aria-label="Search roadmaps"
+          />
+        </div>
+        <select
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+          className={uiStyles.fieldSelect}
+          aria-label="Filter roadmaps by category"
+        >
+          <option value="all">All Categories</option>
+          {categories.map((cat) => (
+            <option key={cat} value={cat}>
+              {cat}
+            </option>
+          ))}
+        </select>
+        <select
+          value={level}
+          onChange={(e) => setLevel(e.target.value)}
+          className={uiStyles.fieldSelect}
+          aria-label="Filter roadmaps by level"
+        >
+          {LEVELS.map((lvl) => (
+            <option key={lvl} value={lvl}>
+              {lvl === "all" ? "All Levels" : lvl}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {loading ? (
+        <div className={styles.grid}>
+          {[1, 2, 3, 4, 5, 6].map((i) => (
+            <CourseCardSkeleton key={i} />
+          ))}
+        </div>
+      ) : error ? (
+        <ErrorState title="Could not load roadmaps" description={error} onRetry={loadRoadmaps} />
+      ) : roadmaps.length === 0 ? (
+        <EmptyState
+          icon={Map}
+          title="No roadmaps found"
+          description="Try adjusting your search or filter selections."
+        />
+      ) : (
+        <div className={styles.grid}>
+          {roadmaps.map((item) => (
+            <article key={item._id} className={styles.card}>
+              <div className={styles.thumbWrap}>
+                <img
+                  src={item.courseRoadmapLogo || FALLBACK_COURSE_IMAGE}
+                  alt={`${item.coursename} roadmap`}
+                  className={styles.thumb}
+                  loading="lazy"
+                  onError={(e) => {
+                    e.currentTarget.src = FALLBACK_COURSE_IMAGE;
+                  }}
+                />
+              </div>
+
+              <div className={styles.body}>
+                <div className={styles.badges}>
+                  <Badge variant="primary">{item.category || "General"}</Badge>
+                  <Badge variant="neutral">{item.level || "Beginner"}</Badge>
+                </div>
+
+                <h2 className={styles.title}>{item.coursename}</h2>
+
+                {item.description && <p className={styles.desc}>{item.description}</p>}
+
+                <div className={styles.metaList}>
+                  {item.estimatedTime && (
+                    <span className={styles.metaRow}>
+                      <Clock size={13} /> Estimated time: {item.estimatedTime}
+                    </span>
+                  )}
+                  {item.targetAudience && (
+                    <span className={styles.metaRow}>
+                      <Users size={13} /> For: {item.targetAudience}
+                    </span>
+                  )}
+                  {item.prerequisites && (
+                    <span className={styles.metaRow}>
+                      <strong>Prerequisites:</strong> {item.prerequisites}
+                    </span>
+                  )}
+                  {item.lastUpdated && (
+                    <span className={styles.metaRow}>
+                      <Calendar size={13} /> Updated {formatDate(item.lastUpdated)}
+                    </span>
+                  )}
+                </div>
+
+                {item.courseRoadmapLink && (
+                  <div className={styles.footer}>
+                    <a
+                      href={item.courseRoadmapLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <Button variant="primary" size="sm" fullWidth>
+                        Open Roadmap <ExternalLink size={14} />
+                      </Button>
+                    </a>
+                  </div>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
   );
-};
-
-export default RoadmapCourseCard;
+}

@@ -1,42 +1,74 @@
-// utils/downloadReceipt.js
 import jsPDF from "jspdf";
+import { formatDate } from "./formatters";
 
 export const downloadReceipt = (receipt) => {
   if (!receipt) return;
 
   const doc = new jsPDF();
 
-  // 🧾 Header
-  doc.setFontSize(18);
-  doc.text("E-Learning App – Payment Receipt", 20, 20);
+  // Header band
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, 210, 42, "F");
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(22);
+  doc.setFont("helvetica", "bold");
+  doc.text("E-Tech", 20, 22);
 
   doc.setFontSize(11);
-  doc.text("Thank you for your purchase!", 20, 28);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(203, 213, 225);
+  doc.text("Official Payment Receipt", 20, 31);
 
-  // Divider
-  doc.line(20, 32, 190, 32);
+  // Status badge text
+  doc.setTextColor(52, 211, 153);
+  doc.setFontSize(11);
+  doc.setFont("helvetica", "bold");
+  doc.text("PAID", 190, 26, { align: "right" });
 
-  // 📄 Receipt details
+  // Details block
+  doc.setTextColor(15, 23, 42);
   doc.setFontSize(12);
-  doc.text(`Receipt ID: ${receipt.receiptId || "-"}`, 20, 45);
-  doc.text(`Course: ${receipt.courseName || "-"}`, 20, 55);
-  doc.text(`Amount Paid: ₹${receipt.amount}`, 20, 65);
-  doc.text(`Payment ID: ${receipt.paymentId}`, 20, 75);
-  doc.text(`Order ID: ${receipt.orderId}`, 20, 85);
-  doc.text(
-    `Date: ${new Date(receipt.date).toLocaleString("en-IN")}`,
-    20,
-    95
-  );
+  doc.setFont("helvetica", "bold");
+  doc.text("Transaction Summary", 20, 60);
+
+  doc.setDrawColor(226, 232, 240);
+  doc.line(20, 65, 190, 65);
+
+  const rows = [
+    ["Receipt ID", String(receipt.receiptId || "—")],
+    ["Course", String(receipt.courseName || "—")],
+    ["Amount Paid", `${receipt.currency || "INR"} ${Number(receipt.amount || 0).toLocaleString("en-IN")}`],
+    ["Payment ID", String(receipt.paymentId || "—")],
+    ["Order ID", String(receipt.orderId || "—")],
+    ["Payment Date", formatDate(receipt.date, "MMM dd, yyyy, hh:mm a")],
+    ["Provider", String(receipt.provider || "Razorpay").toUpperCase()],
+  ];
+
+  let y = 78;
+  doc.setFontSize(11);
+  for (const [label, value] of rows) {
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(100, 116, 139);
+    doc.text(label, 20, y);
+
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(15, 23, 42);
+    doc.text(value, 190, y, { align: "right", maxWidth: 115 });
+    y += 12;
+  }
 
   // Footer
-  doc.setFontSize(10);
+  doc.setDrawColor(226, 232, 240);
+  doc.line(20, 180, 190, 180);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(100, 116, 139);
   doc.text(
-    "This is a system-generated receipt. No signature required.",
+    "This is a system-generated receipt from E-Tech E-Learning Platform. No signature required.",
     20,
-    120
+    190
   );
 
-  // 💾 Save
-  doc.save(`receipt-${receipt.paymentId}.pdf`);
+  doc.save(`etech-receipt-${receipt.paymentId || receipt.receiptId || "order"}.pdf`);
 };

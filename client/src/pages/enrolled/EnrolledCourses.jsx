@@ -1,271 +1,250 @@
-import { format } from "date-fns";
-import Rating from "react-rating";
-import { useEffect, useState } from "react";
-import axiosInstance from "../../config/axiosConfig";
-import { toast } from "react-toastify";
-import { getProfile } from "../../utils/getUser";
+import { useEffect, useState, useCallback } from "react";
+import { Link } from "react-router-dom";
 import { useDispatch } from "react-redux";
-
-import "react-toastify/dist/ReactToastify.css";
-import "../../styles/enrolled/enrolled.css"; // Import the CSS
-import LoadingSpinner from "../../components/common/LoadingSpinner";
+import { toast } from "react-toastify";
+import { BookOpen, Clock, ExternalLink, User, CheckCircle2 } from "lucide-react";
+import { enrollmentAPI, userAPI } from "../../services/api";
+import { getErrorMessage } from "../../config/axiosConfig";
+import { FALLBACK_COURSE_IMAGE } from "../../config/constants";
+import { formatDate, getProgressLabel } from "../../utils/formatters";
 import { addUser } from "../../store/slices/userSlice";
+import { addExistedEnrolls } from "../../store/slices/enrolledCoursesSlice";
+import {
+  Button,
+  Badge,
+  ProgressBar,
+  CourseCardSkeleton,
+  EmptyState,
+  ErrorState,
+  StarRating,
+  uiStyles,
+} from "../../components/ui";
+import styles from "../../styles/enrolled/enrolled.module.css";
 
+const PROGRESS_OPTIONS = [0, 10, 25, 50, 75, 90, 100];
 
-function EnrolledCourses() {
-  const [enrolledData, setEnrollData] = useState([]);
-  const [updatingProgressId, setUpdatingProgressId] = useState(null);
+const getStatusVariant = (status) => {
+  if (status === "completed") return "success";
+  if (status === "in-progress") return "primary";
+  return "neutral";
+};
+
+export default function EnrolledCourses() {
+  const [enrollments, setEnrollments] = useState([]);
   const [loading, setLoading] = useState(true);
-  const dispatch=useDispatch()
+  const [error, setError] = useState("");
+  const [updatingId, setUpdatingId] = useState(null);
+  const dispatch = useDispatch();
 
-  const getEnrollmets = async () => {
+  const loadEnrollments = useCallback(async () => {
+    setLoading(true);
+    setError("");
     try {
-      setLoading(true); // Start loading
-      const response = await axiosInstance(
-        `/api/enrollments/me/enrolled-courses`
-      );
-      setEnrollData(response?.data?.data);
-    } catch (error) {
-      console.error("Error :", error);
+      const res = await enrollmentAPI.getEnrolled();
+      const list = (res.data?.data || []).filter((e) => e.course !== null);
+      setEnrollments(list);
+      dispatch(addExistedEnrolls(list));
+    } catch (err) {
+      setError(getErrorMessage(err, "Failed to load your enrolled courses."));
     } finally {
-      setLoading(false); // Done loading
+      setLoading(false);
     }
-  };
+  }, [dispatch]);
 
-useEffect(() => {
-  getEnrollmets();
-}, []);
+  useEffect(() => {
+    loadEnrollments();
+  }, [loadEnrollments]);
 
-
-  console.log(enrolledData);
-  const formatDate = (dateString) => {
-    return format(new Date(dateString), "MMM dd, yyyy");
-  };
-
-  const getStatusBadge = (status) => {
-    const statusClasses = {
-      enrolled: "status-enrolled",
-      "in-progress": "status-progress",
-      completed: "status-completed",
-      paused: "status-paused",
-    };
-    return statusClasses[status] || "status-default";
-  };
-  const getProgressText = (progress, courseName) => {
-    if (progress === 0) return "Not started yet";
-    if (progress > 0 && progress < 25) return "Just getting started";
-    if (progress >= 25 && progress < 50) return "Making good progress";
-    if (progress >= 50 && progress < 75) return "Halfway there!";
-    if (progress >= 75 && progress < 100) return "Almost complete";
-    if (progress === 100) return "Course completed!";
-
-    return ""; // fallback
-  };
-
-  const handleProgressUpdate = async (courseId, progressValue) => {
+  const handleProgressUpdate = async (courseId, nextProgress) => {
+    setUpdatingId(courseId);
     try {
-      setUpdatingProgressId(courseId);
+      const res = await enrollmentAPI.updateProgress(courseId, Number(nextProgress));
+      const updated = res.data?.data;
 
-      const response = await axiosInstance.patch(
-        `/api/enrollments/courses/${courseId}/progress`,
-        { progress: Number(progressValue) }
-      );
-
-      console.log(response);
-      const updatedEnrollment = response?.data?.data;
-
-      // ✅ Show toast only when progress hits 100%
-      if (Number(progressValue) === 100) {
+      if (Number(nextProgress) >= 100) {
+        setEnrollments((prev) => {
+          const next = prev.filter((item) => item.course?._id !== courseId);
+          dispatch(addExistedEnrolls(next));
+          return next;
+        });
+        const profileRes = await userAPI.getProfile();
+        if (profileRes.data?.data) dispatch(addUser(profileRes.data.data));
         toast.success(
-          `🎉 You've successfully completed ${updatedEnrollment.course.courseName}!`,
-          {
-            autoClose: 1000,
-          }
+          `Completed ${updated?.course?.courseName || "course"}! Moved to Completed Courses.`
         );
-      const userData=await getProfile();
-      dispatch(addUser(userData))
+      } else {
+        setEnrollments((prev) => {
+          const next = prev.map((item) =>
+            item.course?._id === courseId ? updated : item
+          );
+          dispatch(addExistedEnrolls(next));
+          return next;
+        });
+        toast.success(`Progress updated to ${nextProgress}%.`);
       }
-
-      // ✅ Update state with the new enrollment object
-      setEnrollData((prevData) =>
-        prevData.map((item) =>
-          item.course._id === courseId ? updatedEnrollment : item
-        )
-      );
-    } catch (error) {
-      console.error("Failed to update progress:", error);
-      toast.error("Failed to update progress. Please try again.");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to update progress."));
     } finally {
-      setUpdatingProgressId(null);
+      setUpdatingId(null);
     }
   };
 
   return (
-    <div className="enrolled-courses-container">
-      <div className="header">
-        <h2 className="page-title">My Enrolled Courses</h2>
-        <p className="page-subtitle">Track your learning progress</p>
+    <div>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">My Learning</h1>
+          <p className="page-subtitle">
+            Track your active course progress and mark milestones as you advance.
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+          <Link to="/app/me/coursescompleted">
+            <Button variant="secondary" size="sm">
+              <CheckCircle2 size={15} /> Completed
+            </Button>
+          </Link>
+          <Link to="/app/courses">
+            <Button variant="primary" size="sm">
+              <BookOpen size={15} /> Browse More
+            </Button>
+          </Link>
+        </div>
       </div>
-      <hr />
 
       {loading ? (
-        <div >
-          <LoadingSpinner/>
-        </div>
-      ) : enrolledData && enrolledData.length > 0 ? (
-        <div className="courses-grid">
-          {enrolledData.map((enrollment) => (
-            <div key={enrollment._id} className="course-card">
-              {/* Course Image */}
-              <div className="course-image-container">
-                <img
-                  src={enrollment.course.courseLogo}
-                  alt={enrollment.course.courseName}
-                  className="course-image"
-                  onError={(e) => {
-                    e.target.src =
-                      "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjEyMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZjNmNGY2Ii8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIxNCIgZmlsbD0iIzk0YTNiOCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPkNvdXJzZSBJbWFnZTwvdGV4dD48L3N2Zz4=";
-                  }}
-                />
-                <div
-                  className={`status-badge ${getStatusBadge(
-                    enrollment.status
-                  )}`}
-                >
-                  {enrollment.status.charAt(0).toUpperCase() +
-                    enrollment.status.slice(1)}
-                </div>
-              </div>
-
-              {/* Course Content */}
-              <div className="course-content">
-                <div className="course-header">
-                  <h3 className="course-title">
-                    {enrollment.course.courseName}
-                  </h3>
-                  <div className="course-category">
-                    {enrollment.course.category}
-                  </div>
-                </div>
-
-                {/* Rating */}
-                <div className="course-info">
-                  <div className="rating-section">
-                    <div className="stars">
-                      <Rating
-                        readonly
-                        initialRating={enrollment.course.rating}
-                        emptySymbol={<span className="star empty">☆</span>}
-                        fullSymbol={<span className="star filled">★</span>}
-                        fractions={2}
-                      />
-                    </div>
-                    <span className="rating-value">
-                      ({enrollment.course.rating})
-                    </span>
-                  </div>
-
-                  {/* Instructor & Details */}
-                  <div className="course-details">
-                    <div className="detail-item">
-                      <span className="detail-label">
-                        👨‍🏫 {enrollment.course.instructor}
-                      </span>
-                    </div>
-                    <div className="detail-item">
-                      <span className="detail-label">
-                        ⏱️ {enrollment.course.duration}
-                      </span>
-                    </div>
-                    <div className="detail-item">
-                      <span className="detail-label price">
-                        💰 {enrollment.course.price}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Progress Section */}
-                <div className="progress-section">
-                  <div className="progress-header">
-                    <span className="progress-label">Progress</span>
-                    <span className="progress-percentage">
-                      {enrollment.progress}%
-                    </span>
-                  </div>
-                  <div className="progress-bar">
-                    <div
-                      className="progress-fill"
-                      style={{ width: `${enrollment.progress}%` }}
-                    ></div>
-                  </div>
-                  <p className="progress-text">
-                    {getProgressText(enrollment.progress)}
-                  </p>
-                </div>
-
-                {/* Progress Update Dropdown */}
-                <div className="progress-control">
-                  <select
-                    value={enrollment.progress}
-                    onChange={(e) =>
-                      handleProgressUpdate(
-                        enrollment.course._id,
-                        e.target.value
-                      )
-                    }
-                    disabled={updatingProgressId === enrollment.course._id}
-                    className="progress-dropdown"
-                  >
-                    {[0, 10, 25, 50, 75, 100].map((val) => (
-                      <option key={val} value={val}>
-                        Set to {val}%
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Dates */}
-                <div className="dates-info">
-                  <div className="date-item">
-                    <span className="date-text">
-                      Started: {formatDate(enrollment.startedAt)}
-                    </span>
-                  </div>
-                  <div className="date-item">
-                    <span className="date-text">
-                      Updated: {formatDate(enrollment.updatedAt)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Actions */}
-                <div className="course-actions">
-                  <a
-                    href={enrollment.course.courseLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn-primary"
-                  >
-                    Continue Learning
-                  </a>
-                  <button className="btn-secondary">View Details</button>
-                </div>
-              </div>
-            </div>
+        <div className={styles.grid}>
+          {[1, 2, 3].map((i) => (
+            <CourseCardSkeleton key={i} />
           ))}
         </div>
+      ) : error ? (
+        <ErrorState title="Could not load enrollments" description={error} onRetry={loadEnrollments} />
+      ) : enrollments.length === 0 ? (
+        <EmptyState
+          icon={BookOpen}
+          title="No active courses yet"
+          description="Enroll in a course from the catalog to start tracking your learning progress."
+          action={
+            <Link to="/app/courses">
+              <Button variant="primary">Explore Courses</Button>
+            </Link>
+          }
+        />
       ) : (
-        <div className="no-enrollments-container">
-          <img
-            src="https://res.cloudinary.com/dv5tozhs3/image/upload/v1733423220/_f03aa6dd-59c0-43bb-9e07-f2b4f5e0a9fa_jy0irl.jpg"
-            alt="No Enrolled Courses"
-            className="no-enrolled-message"
-          />
+        <div className={styles.grid}>
+          {enrollments.map((enrollment) => {
+            const course = enrollment.course;
+            if (!course) return null;
+            const isUpdating = updatingId === course._id;
+
+            return (
+              <article key={enrollment._id} className={styles.card}>
+                <div className={styles.thumbWrap}>
+                  <img
+                    src={course.courseLogo || FALLBACK_COURSE_IMAGE}
+                    alt={course.courseName}
+                    className={styles.thumb}
+                    onError={(e) => {
+                      e.currentTarget.src = FALLBACK_COURSE_IMAGE;
+                    }}
+                  />
+                  <span className={styles.statusBadge}>
+                    <Badge variant={getStatusVariant(enrollment.status)}>
+                      {enrollment.status === "in-progress" ? "In Progress" : "Enrolled"}
+                    </Badge>
+                  </span>
+                </div>
+
+                <div className={styles.body}>
+                  <div>
+                    <Badge variant="primary" style={{ marginBottom: "0.5rem" }}>
+                      {course.category}
+                    </Badge>
+                    <h2 className={styles.title}>{course.courseName}</h2>
+                  </div>
+
+                  <div className={styles.meta}>
+                    <span className={styles.metaItem}>
+                      <User size={13} /> {course.instructor || "Instructor"}
+                    </span>
+                    <span className={styles.metaItem}>
+                      <Clock size={13} /> {course.duration}
+                    </span>
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                    <StarRating value={course.rating} size={14} />
+                    <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                      ({Number(course.rating || 0).toFixed(1)})
+                    </span>
+                  </div>
+
+                  <div className={styles.progressBox}>
+                    <div className={styles.progressTop}>
+                      <span className={styles.progressLabel}>
+                        {getProgressLabel(enrollment.progress)}
+                      </span>
+                      <span className={`${styles.progressPct} tabular-nums`}>
+                        {enrollment.progress || 0}%
+                      </span>
+                    </div>
+                    <ProgressBar value={enrollment.progress || 0} />
+
+                    <div className={styles.progressControls}>
+                      <label htmlFor={`prog-${course._id}`} className="sr-only">
+                        Update progress for {course.courseName}
+                      </label>
+                      <select
+                        id={`prog-${course._id}`}
+                        value={enrollment.progress || 0}
+                        disabled={isUpdating}
+                        onChange={(e) => handleProgressUpdate(course._id, e.target.value)}
+                        className={uiStyles.fieldSelect}
+                        style={{ height: 36, fontSize: "0.82rem" }}
+                      >
+                        {!PROGRESS_OPTIONS.includes(enrollment.progress || 0) && (
+                          <option value={enrollment.progress}>{enrollment.progress}%</option>
+                        )}
+                        {PROGRESS_OPTIONS.map((val) => (
+                          <option key={val} value={val}>
+                            {val === 100 ? "100% — Mark Completed" : `Set progress to ${val}%`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className={styles.dates}>
+                    <span>Started {formatDate(enrollment.startedAt)}</span>
+                    <span>Updated {formatDate(enrollment.updatedAt)}</span>
+                  </div>
+
+                  <div className={styles.actions}>
+                    {course.courseLink && (
+                      <a
+                        href={course.courseLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ flex: 1 }}
+                      >
+                        <Button variant="primary" size="sm" fullWidth>
+                          Continue <ExternalLink size={14} />
+                        </Button>
+                      </a>
+                    )}
+                    <Link to={`/app/courses/${course._id}`} style={{ flex: 1 }}>
+                      <Button variant="secondary" size="sm" fullWidth>
+                        View Details
+                      </Button>
+                    </Link>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
     </div>
   );
 }
-
-export default EnrolledCourses;

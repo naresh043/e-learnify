@@ -1,13 +1,15 @@
 const express = require("express");
 const verifyToken = require("../middleware/verifyToken");
+const { sanitizeUser } = require("../utils/validators");
 const router = express.Router();
 
-// GET /api/auth  -> check authentication
+// GET /api/auth/me -> check authentication & return sanitized user
 router.get("/me", verifyToken, (req, res) => {
-  // If we got here, verifyToken called next() => token valid
   return res.json({
+    success: true,
     authenticated: true,
-    user: req.user, // remove if you don't want to expose user data
+    user: sanitizeUser(req.user),
   });
 });
+
 module.exports = router;

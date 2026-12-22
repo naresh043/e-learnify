@@ -1,8 +1,21 @@
 const Razorpay = require("razorpay");
+const { env } = require("./env");
 
-const razorpayInstance = new Razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID,
-  key_secret: process.env.RAZORPAY_KEY_SECRET,
-});
+let razorpayInstance = null;
 
-module.exports = razorpayInstance;
+const getRazorpayClient = () => {
+  if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
+    return null;
+  }
+
+  if (!razorpayInstance) {
+    razorpayInstance = new Razorpay({
+      key_id: env.RAZORPAY_KEY_ID,
+      key_secret: env.RAZORPAY_KEY_SECRET,
+    });
+  }
+
+  return razorpayInstance;
+};
+
+module.exports = { getRazorpayClient };

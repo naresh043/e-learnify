@@ -1,16 +1,30 @@
 const mongoose = require("mongoose");
 
 const reviewSchema = new mongoose.Schema({
-  name: { type: String, required: true },
+  user: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User",
+  },
+  name: { type: String, required: true, trim: true },
   image: { type: String },
-  feedback: { type: String, required: true },
-  rating: { type: String, required: true },
+  feedback: { type: String, required: true, trim: true, maxlength: 1500 },
+  rating: {
+    type: Number,
+    required: true,
+    min: 1,
+    max: 5,
+    set: (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : 0;
+    },
+  },
   date: { type: Date, default: Date.now },
   difficultyLevel: {
     type: String,
     enum: ["Beginner", "Intermediate", "Advanced"],
+    default: "Beginner",
   },
-  suggestions: { type: String },
+  suggestions: { type: String, trim: true, default: "" },
   reviewType: {
     type: String,
     enum: ["Positive", "Negative", "Neutral"],
@@ -35,6 +49,7 @@ const courseSchema = new mongoose.Schema(
       type: String,
       required: [true, "Category is required"],
       trim: true,
+      index: true,
     },
     duration: {
       type: String,
@@ -65,7 +80,7 @@ const courseSchema = new mongoose.Schema(
         "Intermediate",
         "Advanced",
         "Beginner to Intermediate",
-      ], // Add levels as needed
+      ],
     },
     instructor: {
       type: String,
@@ -86,8 +101,10 @@ const courseSchema = new mongoose.Schema(
       default: 0,
     },
     price: {
-      type: Number, 
+      type: Number,
       required: true,
+      min: [0, "Price cannot be negative"],
+      default: 0,
     },
     completionCertificate: {
       type: Boolean,
@@ -109,6 +126,8 @@ const courseSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-const Course = mongoose.model("Course", courseSchema);
+courseSchema.index({ category: 1, courseLevel: 1 });
+courseSchema.index({ price: 1 });
+courseSchema.index({ createdAt: -1 });
 
-module.exports = Course;
+module.exports = mongoose.model("Course", courseSchema);
